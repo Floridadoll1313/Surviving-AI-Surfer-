@@ -1,0 +1,6 @@
+{
+  "name": "Surviving AI Surfer",
+  "description": "Ride the AI wave and outlast castaway models in Surviving AI Surfer—a Survivor-inspired daily strategy game where you outtrain, outprompt, and outlast.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
