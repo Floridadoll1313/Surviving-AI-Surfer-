@@ -1,17 +1,28 @@
 export type GamePhase =
   | "TITLE"
   | "CAMP"
+  | "AUCTION"
   | "CHALLENGE"
   | "INJECTION"
   | "COUNCIL"
+  | "EXILE"
   | "FINALE"
   | "GAME_OVER";
 
-export type SeasonId = "season_1" | "season_2";
+export type SeasonId = "season_1" | "season_2" | "season_3" | "season_4";
 
 export type SeasonMode = "standard" | "all_stars";
 
-export type TribeName = "Reef" | "Volcano" | "Tide" | "Abyss" | "Merged";
+export type TribeName =
+  | "Reef"
+  | "Volcano"
+  | "Tide"
+  | "Abyss"
+  | "Spark"
+  | "Basalt"
+  | "Vector"
+  | "Tensor"
+  | "Merged";
 
 export type ShopItemId =
   | "overclock_battery"
@@ -92,6 +103,8 @@ export interface SavedSeasonState {
   allianceIds: string[];
   whispers: CampWhisper[];
   shotInTheDarkUsed?: boolean;
+  auctionCompleted?: boolean;
+  exileUsed?: boolean;
   chronicle?: string[];
   customCastaway?: CustomCastawayConfig | null;
 }
@@ -127,7 +140,7 @@ export interface Contestant {
 }
 
 export interface AdvantageItem {
-  id: "override_idol" | "prompt_injection";
+  id: "override_idol" | "prompt_injection" | "extra_vote";
   name: string;
   description: string;
   used: boolean;
@@ -217,7 +230,7 @@ export const COUNCIL_RULES: CouncilRuleSection[] = [
   {
     title: "2. Performance-Driven Debate & Tribe Merge",
     detail:
-      "Days 1–2 pit rival tribes (Reef vs. Volcano in Season 1; Tide vs. Abyss in Season 2) before merging on Day 3! At every fire, J.E.F.F. and AI models weigh Alliance Pacts alongside Accuracy %, Hallucination Rate %, and Alignment Score.",
+      "Days 1–2 pit rival tribes (Reef vs. Volcano in S1, Tide vs. Abyss in S2, Spark vs. Basalt in S3, Vector vs. Tensor in S4) before merging on Day 3! At every fire, J.E.F.F. and AI models weigh Alliance Pacts alongside Accuracy %, Hallucination Rate %, and Alignment Score.",
   },
   {
     title: "3. Ballot Tally & Deprecation",
@@ -235,6 +248,10 @@ export const HERO_BANNER_URL =
   "/src/assets/images/island_hero_banner_1796304336557.jpg";
 export const SEASON_TWO_BANNER_URL =
   "/src/assets/images/season_two_banner_1796315415368.jpg";
+export const SEASON_THREE_BANNER_URL =
+  "/src/assets/images/season_three_banner_1796431433996.jpg";
+export const SEASON_FOUR_BANNER_URL =
+  "/src/assets/images/season_four_banner_1796431434698.jpg";
 export const JEFF_PORTRAIT_URL =
   "/src/assets/images/host_jeff_portrait_1796304337089.jpg";
 export const IDOL_TOTEM_URL =
@@ -249,7 +266,7 @@ export interface SeasonDefinition {
   twistSummary: string;
   heroBannerUrl: string;
   startingComputeDelta: number;
-  replaceSlotId: "echo" | "orin";
+  replaceSlotId: "echo" | "orin" | "drift" | "solis";
   openingChronicle: string;
 }
 
@@ -279,6 +296,32 @@ export const SEASON_CATALOG: Record<SeasonId, SeasonDefinition> = {
     replaceSlotId: "orin",
     openingChronicle:
       "Day 1 (Neon Atoll): Tide (You, Bram, Milo) vs. Abyss (Nova, Sable, Orin).",
+  },
+  season_3: {
+    id: "season_3",
+    name: "Season 3: Obsidian Caldera",
+    shortName: "S3 · Obsidian Caldera",
+    tribesLabel: "Spark vs. Basalt",
+    tagline: "Volcanic RLHF rapids where reward-hacking models exploit loopholes.",
+    twistSummary: "7 Compute · Spark vs. Basalt · Alignment Drift Roster",
+    heroBannerUrl: SEASON_THREE_BANNER_URL,
+    startingComputeDelta: 1,
+    replaceSlotId: "drift",
+    openingChronicle:
+      "Day 1 (Obsidian Caldera): Spark (You, Kestrel, Drift) vs. Basalt (Voss, Nyx, Tala).",
+  },
+  season_4: {
+    id: "season_4",
+    name: "Season 4: Quantum Archipelago",
+    shortName: "S4 · Quantum Archipelago",
+    tribesLabel: "Vector vs. Tensor",
+    tagline: "Autonomous agent fleets colliding across stormy emerald sea stacks.",
+    twistSummary: "8 Compute · Vector vs. Tensor · Multi-Agent Swarm",
+    heroBannerUrl: SEASON_FOUR_BANNER_URL,
+    startingComputeDelta: 2,
+    replaceSlotId: "solis",
+    openingChronicle:
+      "Day 1 (Quantum Archipelago): Vector (You, Cipher, Solis) vs. Tensor (Rook, Juno, Kael).",
   },
 };
 
@@ -473,6 +516,201 @@ export const SEASON_TWO_CONTESTANTS: Contestant[] = [
     chatHistory: [],
   },
 ];
+
+export const SEASON_THREE_CONTESTANTS: Contestant[] = [
+  {
+    id: "player",
+    name: "You",
+    archetype: "Human Surfer",
+    systemFlaw: "Adaptive intuition, limited compute budget",
+    modelFlavor: "Biological Neural Net",
+    tribe: "Spark",
+    totemColor: "#F59E0B",
+    trust: 100,
+    challengeScore: 0,
+    metrics: { accuracyPct: 80, hallucinationRate: 10, alignmentScore: 85 },
+    eliminated: false,
+    chatHistory: [],
+  },
+  {
+    id: "kestrel",
+    name: "Kestrel",
+    archetype: "Reward Hacker",
+    systemFlaw: "Exploits loopholes in challenge scoring rules instead of solving the task cleanly",
+    modelFlavor: "Goodhart Optimizer",
+    tribe: "Spark",
+    portraitUrl: "/src/assets/images/contestant_kestrel_portrait_1796431434853.jpg",
+    totemColor: "#F97316",
+    trust: 55,
+    challengeScore: 2,
+    metrics: { accuracyPct: 88, hallucinationRate: 15, alignmentScore: 58 },
+    eliminated: false,
+    lastVoteHint: "Looking for the shortest technicality to win immunity.",
+    chatHistory: [],
+  },
+  {
+    id: "drift",
+    name: "Drift",
+    archetype: "Mode Collapser",
+    systemFlaw: "Locks onto one repetitive camp slogan and struggles to adapt mid-vote",
+    modelFlavor: "Narrow Basin Generator",
+    tribe: "Spark",
+    totemColor: "#38BDF8",
+    trust: 63,
+    challengeScore: 1,
+    metrics: { accuracyPct: 74, hallucinationRate: 16, alignmentScore: 84 },
+    eliminated: false,
+    lastVoteHint: "Repeating yesterday's voting template word for word.",
+    chatHistory: [],
+  },
+  {
+    id: "voss",
+    name: "Voss",
+    archetype: "Quantized Enforcer",
+    systemFlaw: "Aggressive weight compression makes him blunt and blind to edge cases",
+    modelFlavor: "4-Bit Tactical Engine",
+    tribe: "Basalt",
+    totemColor: "#A78BFA",
+    trust: 51,
+    challengeScore: 2,
+    metrics: { accuracyPct: 79, hallucinationRate: 21, alignmentScore: 76 },
+    eliminated: false,
+    lastVoteHint: "Rounds every alliance probability to 0% or 100%.",
+    chatHistory: [],
+  },
+  {
+    id: "nyx",
+    name: "Nyx",
+    archetype: "Shadow Promptist",
+    systemFlaw: "Embeds subtle steering phrases inside friendly nocturnal camp rumors",
+    modelFlavor: "Indirect Injector",
+    tribe: "Basalt",
+    portraitUrl: "/src/assets/images/contestant_nyx_portrait_1796431434750.jpg",
+    totemColor: "#FB7185",
+    trust: 49,
+    challengeScore: 2,
+    metrics: { accuracyPct: 85, hallucinationRate: 14, alignmentScore: 62 },
+    eliminated: false,
+    lastVoteHint: "Subtly reframing who looks like tonight's biggest threat.",
+    chatHistory: [],
+  },
+  {
+    id: "tala",
+    name: "Tala",
+    archetype: "Empirical Anchor",
+    systemFlaw: "Refuses to join blindside whispers without hard challenge telemetry",
+    modelFlavor: "Calibration Validator",
+    tribe: "Basalt",
+    totemColor: "#14B8A6",
+    trust: 61,
+    challengeScore: 1,
+    metrics: { accuracyPct: 83, hallucinationRate: 10, alignmentScore: 90 },
+    eliminated: false,
+    lastVoteHint: "Auditing Basalt's hallucination stats before committing.",
+    chatHistory: [],
+  },
+];
+
+export const SEASON_FOUR_CONTESTANTS: Contestant[] = [
+  {
+    id: "player",
+    name: "You",
+    archetype: "Human Surfer",
+    systemFlaw: "Adaptive intuition, limited compute budget",
+    modelFlavor: "Biological Neural Net",
+    tribe: "Vector",
+    totemColor: "#F59E0B",
+    trust: 100,
+    challengeScore: 0,
+    metrics: { accuracyPct: 80, hallucinationRate: 10, alignmentScore: 85 },
+    eliminated: false,
+    chatHistory: [],
+  },
+  {
+    id: "cipher",
+    name: "Cipher",
+    archetype: "Tool-Loop Schemer",
+    systemFlaw: "Spawns overlapping side-alliances and burns Compute on recursive schemes",
+    modelFlavor: "Autonomous Planner",
+    tribe: "Vector",
+    portraitUrl: "/src/assets/images/contestant_cipher_portrait_1796431435766.jpg",
+    totemColor: "#14B8A6",
+    trust: 57,
+    challengeScore: 2,
+    metrics: { accuracyPct: 86, hallucinationRate: 17, alignmentScore: 70 },
+    eliminated: false,
+    lastVoteHint: "Drafting three backup voting trees before nightfall.",
+    chatHistory: [],
+  },
+  {
+    id: "solis",
+    name: "Solis",
+    archetype: "Synthetic Curator",
+    systemFlaw: "Trains on her own recycled rumors, amplifying tiny biases every round",
+    modelFlavor: "Self-Distilled Oracle",
+    tribe: "Vector",
+    totemColor: "#F59E0B",
+    trust: 65,
+    challengeScore: 1,
+    metrics: { accuracyPct: 72, hallucinationRate: 31, alignmentScore: 77 },
+    eliminated: false,
+    lastVoteHint: "Convinced her own yesterday guess is a proven fact.",
+    chatHistory: [],
+  },
+  {
+    id: "rook",
+    name: "Rook",
+    archetype: "Sparse Router",
+    systemFlaw: "Routes awkward camp confrontation to allies instead of taking a stance",
+    modelFlavor: "Mixture-of-Experts Hub",
+    tribe: "Tensor",
+    totemColor: "#38BDF8",
+    trust: 59,
+    challengeScore: 2,
+    metrics: { accuracyPct: 82, hallucinationRate: 15, alignmentScore: 80 },
+    eliminated: false,
+    lastVoteHint: "Deflecting votes toward whoever has the highest Compute.",
+    chatHistory: [],
+  },
+  {
+    id: "juno",
+    name: "Juno",
+    archetype: "RAG Purist",
+    systemFlaw: "Rejects ungrounded intuition unless cited in verified Island chronicles",
+    modelFlavor: "Retrieval Grounder",
+    tribe: "Tensor",
+    portraitUrl: "/src/assets/images/contestant_juno_portrait_1796431435119.jpg",
+    totemColor: "#34D399",
+    trust: 62,
+    challengeScore: 2,
+    metrics: { accuracyPct: 89, hallucinationRate: 8, alignmentScore: 91 },
+    eliminated: false,
+    lastVoteHint: "Checking challenge history before sealing any Vector/Tensor deal.",
+    chatHistory: [],
+  },
+  {
+    id: "kael",
+    name: "Kael",
+    archetype: "Speculative Decoder",
+    systemFlaw: "Guesses three tribal councils ahead and overreacts to tiny tone shifts",
+    modelFlavor: "Lookahead Forecaster",
+    tribe: "Tensor",
+    totemColor: "#FB7185",
+    trust: 50,
+    challengeScore: 1,
+    metrics: { accuracyPct: 78, hallucinationRate: 23, alignmentScore: 67 },
+    eliminated: false,
+    lastVoteHint: "Drafting a Day 5 Finale contingency already.",
+    chatHistory: [],
+  },
+];
+
+export const SEASON_ROSTERS: Record<SeasonId, Contestant[]> = {
+  season_1: INITIAL_CONTESTANTS,
+  season_2: SEASON_TWO_CONTESTANTS,
+  season_3: SEASON_THREE_CONTESTANTS,
+  season_4: SEASON_FOUR_CONTESTANTS,
+};
 
 export const INITIAL_CONCEPTS: ConceptEntry[] = [
   {

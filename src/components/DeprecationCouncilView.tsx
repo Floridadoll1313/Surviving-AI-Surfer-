@@ -1,5 +1,5 @@
-import { useState } from "react";
-import { BookOpen, ChevronDown, ChevronUp, Flame, Loader2, Shield } from "lucide-react";
+import { useEffect, useState } from "react";
+import { BookOpen, ChevronDown, ChevronUp, Flame, Loader2, Shield, Volume2, Waves } from "lucide-react";
 import {
   AdvantageItem,
   COUNCIL_RULES,
@@ -16,6 +16,12 @@ import {
   playSuccessChime,
   playTorchSnuffCue,
 } from "../utils/sound";
+import {
+  decodeWavDataUrl,
+  playDecodedVoiceBuffer,
+  stopVoicePlayback,
+  unlockVoiceAudio,
+} from "../utils/voicePlayer";
 
 interface DeprecationCouncilViewProps {
   day: number;
@@ -28,7 +34,9 @@ interface DeprecationCouncilViewProps {
   immuneId: string | null;
   lastChallengeSummary: string;
   advantages: AdvantageItem[];
-  onUseAdvantage: (id: "override_idol" | "prompt_injection") => void;
+  ambienceOn?: boolean;
+  onToggleAmbience?: () => void;
+  onUseAdvantage: (id: "override_idol" | "prompt_injection" | "extra_vote") => void;
   onUseShotInTheDark: (wonSafety: boolean) => void;
   onDuelWon: () => void;
   onAllianceOutcome: (votedTargetId: string) => void;
@@ -54,6 +62,8 @@ export function DeprecationCouncilView({
   immuneId,
   lastChallengeSummary,
   advantages,
+  ambienceOn,
+  onToggleAmbience,
   onUseAdvantage,
   onUseShotInTheDark,
   onDuelWon,
@@ -71,9 +81,17 @@ export function DeprecationCouncilView({
   );
   const [playerPitch, setPlayerPitch] = useState("");
   const [playIdol, setPlayIdol] = useState(false);
+  const [playExtraVote, setPlayExtraVote] = useState(false);
   const [playShotInDark, setPlayShotInDark] = useState(false);
   const [shotOutcome, setShotOutcome] = useState<"safe" | "not_safe" | null>(null);
   const [injectVoterId, setInjectVoterId] = useState<string>("");
+  const [voiceLoading, setVoiceLoading] = useState(false);
+
+  useEffect(() => {
+    return () => {
+      stopVoicePlayback();
+    };
+  }, []);
 
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -109,6 +127,7 @@ export function DeprecationCouncilView({
   } | null>(null);
 
   const hasIdol = advantages.some((a) => a.id === "override_idol" && !a.used);
+  const hasExtraVote = advantages.some((a) => a.id === "extra_vote" && !a.used);
   const hasInjection = advantages.some(
     (a) => a.id === "prompt_injection" && !a.used
   );
@@ -164,22 +183,32 @@ export function DeprecationCouncilView({
       }
 
       if (playIdol) onUseAdvantage("override_idol");
+      if (playExtraVote && !playShotInDark) onUseAdvantage("extra_vote");
       if (injectVoterId) onUseAdvantage("prompt_injection");
       if (!playShotInDark) {
         onAllianceOutcome(playerTargetId);
       }
 
       const validIds = new Set(eligibleTargets.map((t) => t.id));
+      const targetName =
+        active.find((c) => c.id === playerTargetId)?.name ?? playerTargetId;
       const allVotes: VoteRead[] = playShotInDark
         ? []
         : [
             {
               voterName: "You",
               targetId: playerTargetId,
-              targetName:
-                active.find((c) => c.id === playerTargetId)?.name ??
-                playerTargetId,
+              targetName,
             },
+            ...(playExtraVote
+              ? [
+                  {
+                    voterName: "You (Extra Vote)",
+                    targetId: playerTargetId,
+                    targetName,
+                  },
+                ]
+              : []),
           ];
 
       const reactions: Array<{
@@ -249,6 +278,41 @@ export function DeprecationCouncilView({
       playTorchSnuffCue();
     }
     setCouncilResult({ ...councilResult, revealedCount: next });
+  };
+
+  const handleSpeakCouncil = async () => {
+    if (!councilResult || voiceLoading) return;
+    unlockVoiceAudio();
+    setVoiceLoading(true);
+    try {
+      const revealed = councilResult.votes
+        .slice(0, councilResult.revealedCount)
+        .map((v, i) => `Vote ${i + 1}: ${v.targetName}${v.negated ? ", protected" : ""}.`)
+        .join(" ");
+      const elimPerson =
+        councilResult.revealedCount >= councilResult.votes.length &&
+        councilResult.eliminatedId
+          ? active.find((c) => c.id === councilResult.eliminatedId)?.name
+          : null;
+      const speechText = `${councilResult.jeffCommentary} ${revealed}${
+        elimPerson ? ` ${elimPerson}, the tribe has spoken.` : ""
+      }`;
+      const res = await fetch("/api/council/voice", {
+        method: "POST",
+        headers: buildAuthHeaders(authToken),
+        body: JSON.stringify({ speakerId: "jeff", text: speechText }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.audioDataUrl) {
+        throw new Error(data.error || "Unable to play J.E.F.F. audio.");
+      }
+      const buffer = await decodeWavDataUrl(data.audioDataUrl);
+      await playDecodedVoiceBuffer(buffer);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Voice playback unavailable.");
+    } finally {
+      setVoiceLoading(false);
+    }
   };
 
   const handleTieBreakerDuel = async (e: React.FormEvent) => {
@@ -349,19 +413,35 @@ export function DeprecationCouncilView({
             </div>
           </div>
 
-          <button
-            type="button"
-            onClick={() => setShowRules((v) => !v)}
-            className="inline-flex items-center gap-2 rounded-lg border border-white/15 bg-[#0E1418] px-3.5 py-2 text-xs font-medium text-slate-200 hover:border-white/30 cursor-pointer shrink-0"
-          >
-            <BookOpen className="w-3.5 h-3.5 text-amber-400" />
-            <span>Council Rules</span>
-            {showRules ? (
-              <ChevronUp className="w-3.5 h-3.5" />
-            ) : (
-              <ChevronDown className="w-3.5 h-3.5" />
+          <div className="flex items-center gap-2 shrink-0">
+            {onToggleAmbience && (
+              <button
+                type="button"
+                onClick={onToggleAmbience}
+                className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-2 text-xs font-medium transition-colors cursor-pointer ${
+                  ambienceOn
+                    ? "border-amber-400/50 bg-amber-500/10 text-amber-300"
+                    : "border-white/15 bg-[#0E1418] text-slate-300 hover:border-white/30"
+                }`}
+              >
+                <Waves className="w-3.5 h-3.5" />
+                <span>{ambienceOn ? "Drums On" : "Ambience"}</span>
+              </button>
             )}
-          </button>
+            <button
+              type="button"
+              onClick={() => setShowRules((v) => !v)}
+              className="inline-flex items-center gap-2 rounded-lg border border-white/15 bg-[#0E1418] px-3.5 py-2 text-xs font-medium text-slate-200 hover:border-white/30 cursor-pointer shrink-0"
+            >
+              <BookOpen className="w-3.5 h-3.5 text-amber-400" />
+              <span>Council Rules</span>
+              {showRules ? (
+                <ChevronUp className="w-3.5 h-3.5" />
+              ) : (
+                <ChevronDown className="w-3.5 h-3.5" />
+              )}
+            </button>
+          </div>
         </div>
 
         {showRules && (
@@ -452,7 +532,7 @@ export function DeprecationCouncilView({
               Hidden Advantages & Shot in the Dark
             </h2>
 
-            {!hasIdol && !hasInjection && shotInTheDarkUsed ? (
+            {!hasIdol && !hasInjection && !hasExtraVote && shotInTheDarkUsed ? (
               <p className="text-xs text-slate-400">
                 No hidden idols, scrolls, or Shot in the Dark remaining tonight.
               </p>
@@ -465,7 +545,10 @@ export function DeprecationCouncilView({
                       checked={playShotInDark}
                       onChange={(e) => {
                         setPlayShotInDark(e.target.checked);
-                        if (e.target.checked) setInjectVoterId("");
+                        if (e.target.checked) {
+                          setInjectVoterId("");
+                          setPlayExtraVote(false);
+                        }
                       }}
                       className="mt-1 accent-teal-400"
                     />
@@ -494,6 +577,25 @@ export function DeprecationCouncilView({
                       </p>
                       <p className="text-xs text-slate-400 mt-0.5">
                         Nullify every vote cast against you tonight.
+                      </p>
+                    </div>
+                  </label>
+                )}
+
+                {hasExtraVote && !playShotInDark && (
+                  <label className="flex items-start gap-3 rounded-xl border border-amber-500/30 bg-[#0E1418] p-3.5 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={playExtraVote}
+                      onChange={(e) => setPlayExtraVote(e.target.checked)}
+                      className="mt-1 accent-amber-500"
+                    />
+                    <div>
+                      <p className="text-sm font-semibold text-amber-300">
+                        Play Extra Vote Parchment
+                      </p>
+                      <p className="text-xs text-slate-400 mt-0.5">
+                        Cast a second valid ballot for your chosen target tonight.
                       </p>
                     </div>
                   </label>
@@ -591,13 +693,28 @@ export function DeprecationCouncilView({
           </div>
 
           <div className="lg:col-span-6 rounded-2xl border border-white/10 bg-[#162026] p-6 space-y-4">
-            <div className="flex items-center justify-between">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <h2 className="font-display text-lg font-bold text-[#F4F1EA]">
                 Reading the Votes
               </h2>
-              <span className="text-xs font-mono tabular-nums text-slate-400">
-                {councilResult.revealedCount}/{councilResult.votes.length}
-              </span>
+              <div className="flex items-center gap-3">
+                <button
+                  type="button"
+                  disabled={voiceLoading}
+                  onClick={handleSpeakCouncil}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-amber-500/40 bg-amber-500/10 px-2.5 py-1 text-xs font-semibold text-amber-300 hover:bg-amber-500/20 cursor-pointer disabled:opacity-50 whitespace-nowrap"
+                >
+                  {voiceLoading ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <Volume2 className="w-3.5 h-3.5" />
+                  )}
+                  Hear J.E.F.F.
+                </button>
+                <span className="text-xs font-mono tabular-nums text-slate-400">
+                  {councilResult.revealedCount}/{councilResult.votes.length}
+                </span>
+              </div>
             </div>
 
             {shotOutcome && (

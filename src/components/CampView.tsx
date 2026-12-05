@@ -14,6 +14,7 @@ import {
   Sparkles,
   Volume2,
   VolumeX,
+  Waves,
 } from "lucide-react";
 import {
   AdvantageItem,
@@ -45,7 +46,9 @@ interface CampViewProps {
   injectionCompletedToday: boolean;
   immuneId: string | null;
   muted: boolean;
+  ambienceOn?: boolean;
   onToggleMute: () => void;
+  onToggleAmbience?: () => void;
   onOpenAccount: () => void;
   onOpenDispatch: () => void;
   onOpenMembersGate: () => void;
@@ -76,7 +79,9 @@ export function CampView({
   injectionCompletedToday,
   immuneId,
   muted,
+  ambienceOn,
   onToggleMute,
+  onToggleAmbience,
   onOpenAccount,
   onOpenDispatch,
   onOpenMembersGate,
@@ -317,6 +322,21 @@ export function CampView({
         </div>
 
         <div className="flex flex-wrap items-center gap-3">
+          {onToggleAmbience && (
+            <button
+              type="button"
+              onClick={onToggleAmbience}
+              className={`inline-flex items-center gap-2 rounded-lg border px-3 py-2 text-xs transition-colors cursor-pointer ${
+                ambienceOn
+                  ? "border-teal-500/40 bg-teal-500/10 text-teal-200"
+                  : "border-white/10 bg-[#162026] text-slate-300 hover:text-white"
+              }`}
+              aria-label={ambienceOn ? "Disable surf ambience" : "Enable surf ambience"}
+            >
+              <Waves className="w-4 h-4" />
+              <span>{ambienceOn ? "Surf Ambience On" : "Surf Ambience"}</span>
+            </button>
+          )}
           <button
             type="button"
             onClick={onToggleMute}

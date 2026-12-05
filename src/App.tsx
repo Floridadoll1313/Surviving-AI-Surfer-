@@ -8,11 +8,10 @@ import {
   CustomCastawayConfig,
   GamePhase,
   INITIAL_CONCEPTS,
-  INITIAL_CONTESTANTS,
   JEFF_PORTRAIT_URL,
   PlayerProfile,
   SEASON_CATALOG,
-  SEASON_TWO_CONTESTANTS,
+  SEASON_ROSTERS,
   SavedSeasonState,
   SeasonId,
   SeasonMode,
@@ -35,18 +34,28 @@ import { AccountModal } from "./components/AccountModal";
 import { MembersAreaGate } from "./components/MembersAreaGate";
 import { DailyDispatchModal } from "./components/DailyDispatchModal";
 import { SectionVideosModal } from "./components/SectionVideosModal";
+import { IslandAuctionView } from "./components/IslandAuctionView";
+import { ExileReefView } from "./components/ExileReefView";
+import { SeasonRecapCard } from "./components/SeasonRecapCard";
+import { BriefingPlayer } from "./components/BriefingPlayer";
 import { SECTION_VIDEO_BRIEFINGS, SectionVideoId } from "./data/sectionVideos";
 import { OfflineIndicator } from "./components/OfflineIndicator";
 import { ContestantAvatar } from "./components/ContestantAvatar";
-import { getAudioMuted, playSuccessChime, setAudioMuted } from "./utils/sound";
+import {
+  getAudioMuted,
+  playSuccessChime,
+  setAudioMuted,
+  startIslandAmbience,
+  stopIslandAmbience,
+} from "./utils/sound";
+import { unlockVoiceAudio } from "./utils/voicePlayer";
 
 function buildContestants(
   seasonId: SeasonId,
   mode: SeasonMode,
   customCastaway?: CustomCastawayConfig | null
 ): Contestant[] {
-  const roster =
-    seasonId === "season_2" ? SEASON_TWO_CONTESTANTS : INITIAL_CONTESTANTS;
+  const roster = SEASON_ROSTERS[seasonId] ?? SEASON_ROSTERS.season_1;
   const replaceId = SEASON_CATALOG[seasonId].replaceSlotId;
   return roster.map((c) => {
     if (c.id === replaceId && customCastaway && customCastaway.name.trim()) {
@@ -121,7 +130,11 @@ export default function App() {
   const [accountOpen, setAccountOpen] = useState(false);
   const [dispatchOpen, setDispatchOpen] = useState(false);
   const [videosOpen, setVideosOpen] = useState(false);
-  const [videoInitialId, setVideoInitialId] = useState<SectionVideoId>("camp");
+  const [videoInitialId, setVideoInitialId] = useState<SectionVideoId>("teaching");
+  const [auctionCompleted, setAuctionCompleted] = useState(false);
+  const [exileUsed, setExileUsed] = useState(false);
+  const [exileSummary, setExileSummary] = useState("");
+  const [ambienceOn, setAmbienceOn] = useState(false);
   const [membersGate, setMembersGate] = useState<{
     open: boolean;
     reason?: string;
@@ -143,10 +156,30 @@ export default function App() {
       .catch(() => {});
   }, []);
 
+  useEffect(() => {
+    if (!ambienceOn || muted || phase === "TITLE" || phase === "GAME_OVER") {
+      stopIslandAmbience();
+      return;
+    }
+    const mode =
+      phase === "COUNCIL" || phase === "FINALE" || phase === "EXILE"
+        ? "council"
+        : "camp";
+    startIslandAmbience(mode);
+  }, [phase, ambienceOn, muted]);
+
   const handleToggleMute = () => {
     const next = !muted;
     setMuted(next);
     setAudioMuted(next);
+  };
+
+  const handleToggleAmbience = () => {
+    if (!ambienceOn && muted) {
+      setMuted(false);
+      setAudioMuted(false);
+    }
+    setAmbienceOn((v) => !v);
   };
 
   const buildSnapshot = (overrides?: Partial<SavedSeasonState>): SavedSeasonState => ({
@@ -167,6 +200,8 @@ export default function App() {
     whispers,
     shotInTheDarkUsed,
     chronicle,
+    auctionCompleted,
+    exileUsed,
     customCastaway: useCustomCastaway ? customCastaway : null,
     ...overrides,
   });
@@ -207,7 +242,11 @@ export default function App() {
   };
 
   const applySavedState = (saved: SavedSeasonState) => {
-    setSeasonId(saved.seasonId === "season_2" ? "season_2" : "season_1");
+    const restoredSeason: SeasonId =
+      saved.seasonId && saved.seasonId in SEASON_CATALOG
+        ? saved.seasonId
+        : "season_1";
+    setSeasonId(restoredSeason);
     setDay(saved.day ?? 1);
     setCompute(saved.compute ?? 6);
     setSeasonMode(saved.mode === "all_stars" ? "all_stars" : "standard");
@@ -231,6 +270,9 @@ export default function App() {
     setInjectionCompleted(Boolean(saved.injectionCompleted));
     setLastChallengeSummary(saved.lastChallengeSummary ?? "");
     setPlayerWins(saved.playerWins ?? 0);
+    setAuctionCompleted(Boolean(saved.auctionCompleted));
+    setExileUsed(Boolean(saved.exileUsed));
+    setExileSummary("");
     setSeasonOutcome(null);
     setPhase(saved.phase && saved.phase !== "GAME_OVER" ? saved.phase : "CAMP");
   };
@@ -284,6 +326,9 @@ export default function App() {
     setInjectionCompleted(false);
     setLastChallengeSummary("");
     setPlayerWins(0);
+    setAuctionCompleted(false);
+    setExileUsed(false);
+    setExileSummary("");
     setSeasonOutcome(null);
     setPhase("CAMP");
     playSuccessChime();
@@ -306,6 +351,8 @@ export default function App() {
       whispers: [],
       shotInTheDarkUsed: false,
       chronicle: openingChronicle,
+      auctionCompleted: false,
+      exileUsed: false,
       customCastaway: customPayload,
     });
   };
@@ -491,7 +538,9 @@ export default function App() {
     );
   };
 
-  const handleUseAdvantage = (id: "override_idol" | "prompt_injection") => {
+  const handleUseAdvantage = (
+    id: "override_idol" | "prompt_injection" | "extra_vote"
+  ) => {
     setAdvantages((prev) =>
       prev.map((a) => (a.id === id ? { ...a, used: true } : a))
     );
@@ -640,6 +689,9 @@ export default function App() {
         ]
       : baseChronicle;
 
+    const isAuctionDay = day < 4 && nextDay === 4 && !auctionCompleted;
+    const nextPhase: GamePhase = isAuctionDay ? "AUCTION" : "CAMP";
+
     setContestants(mergedContestants);
     setDay(nextDay);
     setCompute(nextCompute);
@@ -647,11 +699,11 @@ export default function App() {
     setChallengeCompletedToday(false);
     setLastChallengeSummary("");
     setChronicle(updatedChronicle);
-    setPhase("CAMP");
+    setPhase(nextPhase);
 
     syncProgress(
       buildSnapshot({
-        phase: "CAMP",
+        phase: nextPhase,
         day: nextDay,
         compute: nextCompute,
         contestants: mergedContestants,
@@ -660,6 +712,78 @@ export default function App() {
         lastChallengeSummary: "",
         chronicle: updatedChronicle,
       })
+    );
+  };
+
+  const handleCompleteAuction = (outcome: {
+    computeDelta: number;
+    extraVoteWon: boolean;
+    alignmentBoost: number;
+    accuracyBoost: number;
+    hallucinationDelta: number;
+    revealedWhispers: CampWhisper[];
+    summaryLog: string[];
+  }) => {
+    const nextCompute = Math.max(0, compute + outcome.computeDelta);
+    const nextContestants = contestants.map((c) =>
+      c.id === "player"
+        ? {
+            ...c,
+            metrics: {
+              accuracyPct: Math.min(99, c.metrics.accuracyPct + outcome.accuracyBoost),
+              alignmentScore: Math.min(
+                99,
+                c.metrics.alignmentScore + outcome.alignmentBoost
+              ),
+              hallucinationRate: Math.max(
+                2,
+                Math.min(45, c.metrics.hallucinationRate + outcome.hallucinationDelta)
+              ),
+            },
+          }
+        : c
+    );
+    let nextAdvantages = advantages;
+    if (
+      outcome.extraVoteWon &&
+      !advantages.some((a) => a.id === "extra_vote" && !a.used)
+    ) {
+      nextAdvantages = [
+        ...advantages,
+        {
+          id: "extra_vote",
+          name: "Extra Vote Parchment",
+          description:
+            "Cast TWO valid ballots against your target at any upcoming Deprecation Council.",
+          used: false,
+        },
+      ];
+    }
+    const nextWhispers = [...whispers, ...outcome.revealedWhispers];
+    const nextChronicle = [
+      ...chronicle,
+      `Day 4 Compute Auction: ${outcome.summaryLog.join(" ")}`,
+    ];
+
+    setCompute(nextCompute);
+    setContestants(nextContestants);
+    setAdvantages(nextAdvantages);
+    setWhispers(nextWhispers);
+    setChronicle(nextChronicle);
+    setAuctionCompleted(true);
+    setPhase("CAMP");
+
+    syncProgress(
+      buildSnapshot({
+        phase: "CAMP",
+        compute: nextCompute,
+        contestants: nextContestants,
+        advantages: nextAdvantages,
+        whispers: nextWhispers,
+        chronicle: nextChronicle,
+        auctionCompleted: true,
+      }),
+      { pointsEarned: outcome.extraVoteWon ? 35 : 15 }
     );
   };
 
@@ -721,9 +845,40 @@ export default function App() {
   };
 
   const handlePlayerEliminated = (summary: string) => {
+    if (day < TOTAL_SEASON_DAYS && !exileUsed) {
+      setExileSummary(summary);
+      setPhase("EXILE");
+      syncProgress(buildSnapshot({ phase: "EXILE" }));
+      return;
+    }
     setSeasonOutcome({ won: false, headline: summary });
     setPhase("GAME_OVER");
     syncProgress(null, { pointsEarned: 15 });
+  };
+
+  const handleWinExileRedemption = () => {
+    const nextChronicle = [
+      ...chronicle,
+      `Day ${day} Exile Reef: Won the Redemption Prompt Duel and re-entered the season!`,
+    ];
+    setExileUsed(true);
+    setExileSummary("");
+    if (day === 1) {
+      requireMemberAccess(
+        "Day 1 (Free Section) complete! Unlock the Members Area to carry your Exile Reef comeback into Days 2–6.",
+        () => advanceToNextDay(contestants, nextChronicle)
+      );
+      return;
+    }
+    advanceToNextDay(contestants, nextChronicle);
+  };
+
+  const handleAcceptExileElimination = (headline: string) => {
+    setExileUsed(true);
+    setExileSummary("");
+    setSeasonOutcome({ won: false, headline });
+    setPhase("GAME_OVER");
+    syncProgress(null, { pointsEarned: 20 });
   };
 
   const handleFinishSeason = (playerWon: boolean, headline: string) => {
@@ -762,14 +917,17 @@ export default function App() {
         }}
         onOpenDispatch={() => setDispatchOpen(true)}
         onOpenVideos={() => {
+          unlockVoiceAudio();
           const contextual: SectionVideoId =
-            phase === "CHALLENGE"
-              ? "challenges"
-              : phase === "COUNCIL" || phase === "FINALE"
-                ? "council"
-                : phase === "INJECTION"
-                  ? "breach"
-                  : "camp";
+            phase === "TITLE"
+              ? "teaching"
+              : phase === "CHALLENGE"
+                ? "challenges"
+                : phase === "COUNCIL" || phase === "FINALE"
+                  ? "council"
+                  : phase === "INJECTION"
+                    ? "breach"
+                    : "camp";
           setVideoInitialId(contextual);
           setVideosOpen(true);
         }}
@@ -801,7 +959,7 @@ export default function App() {
                   Ride the AI wave. Outlast models that hallucinate and scheme.
                 </h1>
                 <p className="text-base text-slate-300 leading-relaxed max-w-xl">
-                  Choose between Season 1 (Coral Lagoon) or Season 2 (Neon Atoll). Start free on Day 1, solve Daily Island Dispatches for streak points, and unlock the Members Area for Days 2–6 & All-Stars Mode.
+                  Choose from 4 islands: Coral Lagoon (S1), Neon Atoll (S2), Obsidian Caldera (S3), or Quantum Archipelago (S4). Start free on Day 1, solve Daily Island Dispatches for streak points, and unlock the Members Area for Days 2–6 &amp; All-Stars Mode.
                 </p>
 
                 <div className="rounded-xl border border-white/10 bg-[#162026] p-4 space-y-3">
@@ -824,8 +982,10 @@ export default function App() {
                     </button>
                   </div>
 
-                  <div className="grid grid-cols-2 gap-2">
-                    {(["season_1", "season_2"] as SeasonId[]).map((sid) => {
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    {(
+                      ["season_1", "season_2", "season_3", "season_4"] as SeasonId[]
+                    ).map((sid) => {
                       const def = SEASON_CATALOG[sid];
                       const selected = seasonId === sid;
                       return (
@@ -896,7 +1056,10 @@ export default function App() {
                           className="accent-amber-500"
                         />
                         <span>
-                          Replace {seasonId === "season_2" ? "Orin" : "Echo"} with Custom AI Opponent
+                          Replace{" "}
+                          {activeSeasonDef.replaceSlotId.charAt(0).toUpperCase() +
+                            activeSeasonDef.replaceSlotId.slice(1)}{" "}
+                          with Custom AI Opponent
                         </span>
                       </label>
                       {useCustomCastaway && (
@@ -949,7 +1112,13 @@ export default function App() {
                       onClick={() => applySavedState(player.seasonState!)}
                       className="rounded-lg bg-amber-500 px-6 py-3 text-sm font-semibold text-slate-950 hover:bg-amber-400 transition-colors cursor-pointer whitespace-nowrap"
                     >
-                      Resume {player.seasonState.seasonId === "season_2" ? "S2" : "S1"} (Day {player.seasonState.day})
+                      Resume{" "}
+                      {(
+                        SEASON_CATALOG[
+                          player.seasonState.seasonId ?? "season_1"
+                        ] ?? SEASON_CATALOG.season_1
+                      ).shortName.split(" · ")[0]}{" "}
+                      (Day {player.seasonState.day})
                     </button>
                   ) : null}
                   <button
@@ -978,7 +1147,8 @@ export default function App() {
                   <button
                     type="button"
                     onClick={() => {
-                      setVideoInitialId("camp");
+                      unlockVoiceAudio();
+                      setVideoInitialId("teaching");
                       setVideosOpen(true);
                     }}
                     className="inline-flex items-center gap-1.5 rounded-lg border border-white/15 bg-[#162026] px-4 py-3 text-sm font-semibold text-[#F4F1EA] hover:border-amber-400/50 hover:text-amber-300 transition-colors cursor-pointer whitespace-nowrap"
@@ -1016,6 +1186,74 @@ export default function App() {
               </div>
             </section>
 
+            <section className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start border-t border-white/10 pt-8">
+              <div className="lg:col-span-7">
+                <BriefingPlayer
+                  briefing={SECTION_VIDEO_BRIEFINGS[0]}
+                  authToken={authToken}
+                  autoPlay={false}
+                  jumpLabel="Start Day 1 Free"
+                  onJump={() => startFreshSeason()}
+                />
+              </div>
+
+              <div className="lg:col-span-5 flex flex-col justify-between space-y-5">
+                <div className="space-y-2">
+                  <p className="text-xs font-semibold text-teal-300">
+                    Narrated Video Briefing · {SECTION_VIDEO_BRIEFINGS[0].durationLabel}
+                  </p>
+                  <h2 className="font-display text-2xl font-bold text-[#F4F1EA]">
+                    How We Teach Real AI Through Surviving AI Surfer
+                  </h2>
+                  <p className="text-sm text-slate-300 leading-relaxed">
+                    Instead of memorizing flashcards, every day puts you inside a live simulation against biased AI castaways—press Play on the video to hear Host J.E.F.F. break down the learning loop.
+                  </p>
+                </div>
+
+                <div className="space-y-3">
+                  <div className="rounded-xl border border-white/10 bg-[#162026] p-3.5">
+                    <p className="text-xs font-semibold text-amber-400">
+                      1 · Spot Real AI Failure Modes
+                    </p>
+                    <p className="text-xs text-slate-300 mt-1 leading-relaxed">
+                      Catch sycophancy, overfitting, reward hacking, and hallucination directly in Camp conversations before they sink your vote.
+                    </p>
+                  </div>
+                  <div className="rounded-xl border border-white/10 bg-[#162026] p-3.5">
+                    <p className="text-xs font-semibold text-teal-300">
+                      2 · Tune Parameters Hands-On
+                    </p>
+                    <p className="text-xs text-slate-300 mt-1 leading-relaxed">
+                      Six interactive trials turn learning rates, data hygiene, temperature, few-shot prompts, tool routing, and RAG grounding into muscle memory.
+                    </p>
+                  </div>
+                  <div className="rounded-xl border border-white/10 bg-[#162026] p-3.5">
+                    <p className="text-xs font-semibold text-sky-300">
+                      3 · Outsmart Rivals Under Pressure
+                    </p>
+                    <p className="text-xs text-slate-300 mt-1 leading-relaxed">
+                      Budget scarce Compute Credits across auctions, secret alliances, and Prompt Duels—and unlock concepts in your Field Guide &amp; Challenge Arcade.
+                    </p>
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-3">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      unlockVoiceAudio();
+                      setVideoInitialId("teaching");
+                      setVideosOpen(true);
+                    }}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-amber-400/40 bg-amber-500/10 px-4 py-2.5 text-xs font-semibold text-amber-300 hover:bg-amber-500/20 transition-colors cursor-pointer whitespace-nowrap"
+                  >
+                    <Film className="w-4 h-4" />
+                    Browse All {SECTION_VIDEO_BRIEFINGS.length} Section Videos
+                  </button>
+                </div>
+              </div>
+            </section>
+
             <section className="space-y-4 border-t border-white/10 pt-8">
               <div className="flex flex-wrap items-baseline justify-between gap-2">
                 <h2 className="font-display text-xl font-bold text-[#F4F1EA]">
@@ -1031,6 +1269,7 @@ export default function App() {
                     key={vid.id}
                     type="button"
                     onClick={() => {
+                      unlockVoiceAudio();
                       setVideoInitialId(vid.id);
                       setVideosOpen(true);
                     }}
@@ -1190,7 +1429,9 @@ export default function App() {
             injectionCompletedToday={injectionCompleted}
             immuneId={immuneId}
             muted={muted}
+            ambienceOn={ambienceOn}
             onToggleMute={handleToggleMute}
+            onToggleAmbience={handleToggleAmbience}
             onOpenAccount={() => setAccountOpen(true)}
             onOpenDispatch={() => setDispatchOpen(true)}
             onOpenMembersGate={() =>
@@ -1278,6 +1519,30 @@ export default function App() {
           </div>
         )}
 
+        {phase === "AUCTION" && (
+          <IslandAuctionView
+            day={day}
+            compute={compute}
+            contestants={contestants}
+            onCompleteAuction={handleCompleteAuction}
+          />
+        )}
+
+        {phase === "EXILE" && (
+          <ExileReefView
+            day={day}
+            authToken={authToken}
+            eliminatedSummary={exileSummary}
+            opponentName={
+              contestants.find((c) => c.id !== "player" && c.eliminated)?.name ??
+              contestants.find((c) => c.id !== "player" && !c.eliminated)?.name ??
+              "Echo"
+            }
+            onWinRedemption={handleWinExileRedemption}
+            onAcceptElimination={handleAcceptExileElimination}
+          />
+        )}
+
         {phase === "COUNCIL" && (
           <DeprecationCouncilView
             day={day}
@@ -1290,6 +1555,8 @@ export default function App() {
             immuneId={immuneId}
             lastChallengeSummary={lastChallengeSummary}
             advantages={advantages}
+            ambienceOn={ambienceOn}
+            onToggleAmbience={handleToggleAmbience}
             onUseAdvantage={handleUseAdvantage}
             onUseShotInTheDark={handleUseShotInTheDark}
             onDuelWon={() => syncProgress(buildSnapshot(), { duelWonDelta: 1 })}
@@ -1304,6 +1571,7 @@ export default function App() {
             authToken={authToken}
             seasonId={seasonId}
             contestants={contestants}
+            chronicle={chronicle}
             wins={playerWins}
             conceptsMastered={unlockedCount}
             onFinishSeason={handleFinishSeason}
@@ -1311,7 +1579,7 @@ export default function App() {
         )}
 
         {phase === "GAME_OVER" && seasonOutcome && (
-          <div className="mx-auto max-w-2xl rounded-2xl border border-white/10 bg-[#162026] p-8 space-y-6 text-center">
+          <div className="mx-auto max-w-3xl rounded-2xl border border-white/10 bg-[#162026] p-8 space-y-6 text-center">
             <p className="text-xs font-medium text-amber-400">
               {activeSeasonDef.shortName} Complete · Day {day} of {TOTAL_SEASON_DAYS}
             </p>
@@ -1343,7 +1611,21 @@ export default function App() {
               </div>
             </div>
 
-            <div className="flex flex-wrap justify-center gap-3">
+            <SeasonRecapCard
+              seasonName={activeSeasonDef.name}
+              seasonMode={seasonMode}
+              dayReached={day}
+              won={seasonOutcome.won}
+              headline={seasonOutcome.headline}
+              wins={playerWins}
+              conceptsMastered={unlockedCount}
+              totalConcepts={concepts.length}
+              pointsDisplay={player ? String(player.totalPoints) : "Guest"}
+              contestants={contestants}
+              chronicle={chronicle}
+            />
+
+            <div className="flex flex-wrap justify-center gap-3 pt-2">
               <button
                 type="button"
                 onClick={() => startFreshSeason()}
@@ -1366,6 +1648,16 @@ export default function App() {
       <FieldGuideModal
         open={guideOpen}
         concepts={concepts}
+        authToken={authToken}
+        isMember={player?.membershipTier === "member"}
+        onOpenMembers={() => {
+          setGuideOpen(false);
+          setMembersGate({
+            open: true,
+            reason:
+              "Unlock the Members Area to practice Days 2–6 and Guardrail Breach in the Challenge Arcade.",
+          });
+        }}
         onClose={() => setGuideOpen(false)}
       />
 

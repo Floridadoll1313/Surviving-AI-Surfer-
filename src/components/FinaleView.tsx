@@ -1,5 +1,5 @@
-import { useState } from "react";
-import { Award, Loader2 } from "lucide-react";
+import { useEffect, useState } from "react";
+import { Award, Loader2, MessageSquare, Volume2 } from "lucide-react";
 import {
   Contestant,
   JEFF_PORTRAIT_URL,
@@ -9,20 +9,34 @@ import {
 import { ContestantAvatar } from "./ContestantAvatar";
 import { buildAuthHeaders } from "../utils/api";
 import { playDrumCue, playErrorCue, playSuccessChime } from "../utils/sound";
+import {
+  decodeWavDataUrl,
+  playDecodedVoiceBuffer,
+  stopVoicePlayback,
+  unlockVoiceAudio,
+} from "../utils/voicePlayer";
 
 interface FinaleViewProps {
   authToken?: string | null;
   seasonId: SeasonId;
   contestants: Contestant[];
+  chronicle?: string[];
   wins: number;
   conceptsMastered: number;
   onFinishSeason: (playerWon: boolean, headline: string) => void;
+}
+
+interface JuryQuestionItem {
+  jurorId: string;
+  jurorName: string;
+  question: string;
 }
 
 export function FinaleView({
   authToken,
   seasonId,
   contestants,
+  chronicle = [],
   wins,
   conceptsMastered,
   onFinishSeason,
@@ -32,9 +46,14 @@ export function FinaleView({
     (c) => c.id !== "player" && c.eliminated
   );
 
+  const [questionsLoading, setQuestionsLoading] = useState(true);
+  const [juryQuestions, setJuryQuestions] = useState<JuryQuestionItem[]>([]);
+  const [juryAnswers, setJuryAnswers] = useState<Record<string, string>>({});
   const [closingStatement, setClosingStatement] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [speakingKey, setSpeakingKey] = useState<string | null>(null);
+
   const [verdict, setVerdict] = useState<{
     jeffOutro: string;
     votes: Array<{
@@ -45,7 +64,74 @@ export function FinaleView({
     }>;
   } | null>(null);
 
+  useEffect(() => {
+    return () => {
+      stopVoicePlayback();
+    };
+  }, []);
+
+  useEffect(() => {
+    if (juryMembers.length === 0) {
+      setQuestionsLoading(false);
+      return;
+    }
+    let cancelled = false;
+    setQuestionsLoading(true);
+    fetch("/api/council/jury-questions", {
+      method: "POST",
+      headers: buildAuthHeaders(authToken),
+      body: JSON.stringify({
+        seasonId,
+        chronicle,
+        playerStats: { wins, conceptsMastered },
+        juryMembers: juryMembers.map((j) => ({
+          id: j.id,
+          name: j.name,
+          archetype: j.archetype,
+          trust: j.trust,
+        })),
+      }),
+    })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (cancelled) return;
+        if (data?.questions && Array.isArray(data.questions)) {
+          setJuryQuestions(data.questions);
+        }
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (!cancelled) setQuestionsLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [seasonId, authToken, wins, conceptsMastered]);
+
   if (!finalist) return null;
+
+  const handleSpeak = async (key: string, speakerId: string, text: string) => {
+    if (speakingKey) return;
+    unlockVoiceAudio();
+    setSpeakingKey(key);
+    try {
+      const res = await fetch("/api/council/voice", {
+        method: "POST",
+        headers: buildAuthHeaders(authToken),
+        body: JSON.stringify({ speakerId, text }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.audioDataUrl) {
+        throw new Error(data.error || "Unable to play voice audio.");
+      }
+      const buffer = await decodeWavDataUrl(data.audioDataUrl);
+      await playDecodedVoiceBuffer(buffer);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Voice playback failed.");
+    } finally {
+      setSpeakingKey(null);
+    }
+  };
 
   const handleSubmitSpeech = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -55,6 +141,12 @@ export function FinaleView({
     playDrumCue();
 
     try {
+      const formattedQa = juryQuestions.map((q) => ({
+        jurorName: q.jurorName,
+        question: q.question,
+        answer: juryAnswers[q.jurorId] ?? "",
+      }));
+
       const res = await fetch("/api/council/jury-verdict", {
         method: "POST",
         headers: buildAuthHeaders(authToken),
@@ -72,6 +164,7 @@ export function FinaleView({
             trust: j.trust,
           })),
           playerStats: { wins, conceptsMastered },
+          juryAnswers: formattedQa,
           playerClosingStatement: closingStatement,
         }),
       });
@@ -122,7 +215,7 @@ export function FinaleView({
             Final Deprecation Council
           </h1>
           <p className="text-sm text-slate-300 mt-1">
-            The {juryMembers.length} eliminated AI models now sit on the Jury. Deliver your closing pitch to claim Sole Intelligence.
+            Answer the {juryMembers.length} eliminated AI jurors&apos; questions and deliver your closing pitch for Sole Intelligence.
           </p>
         </div>
       </div>
@@ -130,12 +223,82 @@ export function FinaleView({
       {!verdict ? (
         <form
           onSubmit={handleSubmitSpeech}
-          className="rounded-2xl border border-white/10 bg-[#162026] p-6 space-y-5 max-w-3xl"
+          className="rounded-2xl border border-white/10 bg-[#162026] p-6 space-y-6 max-w-4xl"
         >
           <div className="flex flex-wrap gap-6 text-sm font-mono tabular-nums text-slate-300">
             <span>Immunity Wins: {wins}</span>
             <span>AI Concepts Mastered: {conceptsMastered}/7</span>
             <span>Jury Size: {juryMembers.length}</span>
+          </div>
+
+          <div className="space-y-3 border-t border-white/10 pt-5">
+            <div className="flex items-center gap-2 text-sm font-semibold text-teal-300">
+              <MessageSquare className="w-4 h-4" />
+              <span>Jury Questioning</span>
+            </div>
+            {questionsLoading ? (
+              <div className="flex items-center gap-2 text-xs text-slate-400">
+                <Loader2 className="w-3.5 h-3.5 animate-spin text-amber-400" />
+                Jurors are preparing their questions...
+              </div>
+            ) : juryQuestions.length > 0 ? (
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                {juryQuestions.map((q) => {
+                  const juror = contestants.find((c) => c.id === q.jurorId);
+                  return (
+                    <div
+                      key={q.jurorId}
+                      className="rounded-xl border border-white/10 bg-[#0E1418] p-4 space-y-3"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-2.5">
+                          {juror && (
+                            <ContestantAvatar
+                              id={juror.id}
+                              name={juror.name}
+                              portraitUrl={juror.portraitUrl}
+                              totemColor={juror.totemColor}
+                              size="sm"
+                            />
+                          )}
+                          <span className="text-xs font-semibold text-amber-300">
+                            {q.jurorName} asks:
+                          </span>
+                        </div>
+                        <button
+                          type="button"
+                          disabled={speakingKey !== null}
+                          onClick={() => handleSpeak(`q-${q.jurorId}`, q.jurorId, q.question)}
+                          className="inline-flex items-center gap-1 rounded-lg border border-white/10 px-2 py-1 text-[11px] text-slate-300 hover:text-white cursor-pointer"
+                        >
+                          <Volume2 className="w-3 h-3 text-teal-300" />
+                          Hear
+                        </button>
+                      </div>
+                      <p className="text-xs text-slate-200 leading-relaxed">
+                        “{q.question}”
+                      </p>
+                      <input
+                        type="text"
+                        value={juryAnswers[q.jurorId] ?? ""}
+                        onChange={(e) =>
+                          setJuryAnswers((prev) => ({
+                            ...prev,
+                            [q.jurorId]: e.target.value,
+                          }))
+                        }
+                        placeholder={`Reply directly to ${q.jurorName}...`}
+                        className="w-full rounded-lg border border-white/10 bg-[#162026] px-3 py-2 text-xs text-[#F4F1EA] placeholder:text-slate-500 focus:outline-none focus:border-amber-400"
+                      />
+                    </div>
+                  );
+                })}
+              </div>
+            ) : (
+              <p className="text-xs text-slate-400">
+                The Jury is ready for your closing statement.
+              </p>
+            )}
           </div>
 
           <div>
@@ -170,7 +333,7 @@ export function FinaleView({
             ) : (
               <>
                 <Award className="w-4 h-4" />
-                Submit Final Speech & Read Jury Votes
+                Submit Answers &amp; Read Jury Votes
               </>
             )}
           </button>
@@ -178,11 +341,26 @@ export function FinaleView({
       ) : (
         <div className="space-y-5">
           <div className="rounded-2xl border border-amber-500/30 bg-[#162026] p-6 space-y-3">
-            <h2 className="font-display text-2xl font-bold text-[#F4F1EA]">
-              {playerWon
-                ? `Sole Intelligence Crowned · ${playerVoteCount}–${finalistVoteCount}`
-                : `${finalist.name} Wins Surviving AI Surfer · ${finalistVoteCount}–${playerVoteCount}`}
-            </h2>
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <h2 className="font-display text-2xl font-bold text-[#F4F1EA]">
+                {playerWon
+                  ? `Sole Intelligence Crowned · ${playerVoteCount}–${finalistVoteCount}`
+                  : `${finalist.name} Wins Surviving AI Surfer · ${finalistVoteCount}–${playerVoteCount}`}
+              </h2>
+              <button
+                type="button"
+                disabled={speakingKey !== null}
+                onClick={() => handleSpeak("jeff-outro", "jeff", verdict.jeffOutro)}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-1.5 text-xs font-semibold text-amber-300 hover:bg-amber-500/20 cursor-pointer whitespace-nowrap"
+              >
+                {speakingKey === "jeff-outro" ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <Volume2 className="w-3.5 h-3.5" />
+                )}
+                Hear J.E.F.F. Verdict
+              </button>
+            </div>
             <p className="text-sm text-slate-300">{verdict.jeffOutro}</p>
           </div>
 
@@ -192,7 +370,7 @@ export function FinaleView({
               return (
                 <div
                   key={v.jurorId}
-                  className="rounded-xl border border-white/10 bg-[#162026] p-4 space-y-2"
+                  className="rounded-xl border border-white/10 bg-[#162026] p-4 space-y-2.5"
                 >
                   <div className="flex items-center justify-between gap-3">
                     <div className="flex items-center gap-2.5">
@@ -209,15 +387,32 @@ export function FinaleView({
                         {v.jurorName}
                       </span>
                     </div>
-                    <span
-                      className={`text-xs font-mono font-semibold ${
-                        v.voteFor === "player"
-                          ? "text-teal-300"
-                          : "text-amber-300"
-                      }`}
-                    >
-                      Voted: {v.voteFor === "player" ? "You" : finalist.name}
-                    </span>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        disabled={speakingKey !== null}
+                        onClick={() =>
+                          handleSpeak(`vote-${v.jurorId}`, v.jurorId, v.statement)
+                        }
+                        className="inline-flex items-center gap-1 rounded-lg border border-white/10 px-2 py-1 text-[11px] text-slate-300 hover:text-white cursor-pointer"
+                      >
+                        {speakingKey === `vote-${v.jurorId}` ? (
+                          <Loader2 className="w-3 h-3 animate-spin" />
+                        ) : (
+                          <Volume2 className="w-3 h-3 text-teal-300" />
+                        )}
+                        Voice
+                      </button>
+                      <span
+                        className={`text-xs font-mono font-semibold ${
+                          v.voteFor === "player"
+                            ? "text-teal-300"
+                            : "text-amber-300"
+                        }`}
+                      >
+                        {v.voteFor === "player" ? "You" : finalist.name}
+                      </span>
+                    </div>
                   </div>
                   <p className="text-xs text-slate-300 leading-relaxed">
                     “{v.statement}”

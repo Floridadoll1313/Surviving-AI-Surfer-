@@ -1,4 +1,5 @@
 export type SectionVideoId =
+  | "teaching"
   | "camp"
   | "challenges"
   | "council"
@@ -13,6 +14,7 @@ export interface VideoScene {
   imageUrl: string;
   durationSec: number;
   visualMotif:
+    | "teaching_loop"
     | "camp_radar"
     | "challenges_curve"
     | "council_torch"
@@ -33,6 +35,49 @@ export interface SectionVideoBriefing {
 }
 
 export const SECTION_VIDEO_BRIEFINGS: SectionVideoBriefing[] = [
+  {
+    id: "teaching",
+    sectionTag: "Start Here · AI Learning Method",
+    title: "How Surviving AI Surfer Teaches Real AI",
+    subtitle:
+      "Master machine learning, prompting, and safety by outsmarting flawed AI castaways.",
+    durationLabel: "0:21",
+    accessLabel: "Landing Overview · Free Day 1",
+    narrationScript:
+      "Welcome to Surviving AI Surfer! Instead of memorizing dry definitions, you learn real AI engineering by playing against flawed AI castaways. Each tribemate embodies a genuine failure mode—from hallucination and sycophancy to overfitting and context amnesia. Every day's Immunity Trial lets you tune gradient descent, scrub poisoned data, calibrate temperature, tame agent loops, and block prompt injections. Apply what you learn at Deprecation Council to win Sole Intelligence!",
+    scenes: [
+      {
+        title: "AI Models as Island Rivals",
+        caption:
+          "Chat with tribemates modeled after real AI flaws like hallucination and sycophancy.",
+        bullet:
+          "Spot when Pip invents rumors or Echo overfits to past seasons before voting.",
+        imageUrl: "/src/assets/images/island_hero_banner_1796304336557.jpg",
+        durationSec: 7,
+        visualMotif: "teaching_loop",
+      },
+      {
+        title: "Hands-On Immunity Trials",
+        caption:
+          "Experiment directly with step sizes, clean datasets, Temperature, Few-Shot prompts, and Agents.",
+        bullet:
+          "See immediate cause-and-effect and unlock concise takeaways in your Field Guide.",
+        imageUrl: "/src/assets/images/season_two_banner_1796315415368.jpg",
+        durationSec: 7,
+        visualMotif: "challenges_curve",
+      },
+      {
+        title: "Apply Instincts Under Pressure",
+        caption:
+          "Use metrics, red-teaming, and Prompt Duels to survive Council and persuade the Jury.",
+        bullet:
+          "Sharpen one fresh skill every day with 60-second Daily Island Dispatches.",
+        imageUrl: "/src/assets/images/host_jeff_portrait_1796304337089.jpg",
+        durationSec: 7,
+        visualMotif: "council_torch",
+      },
+    ],
+  },
   {
     id: "camp",
     sectionTag: "01 · Surf Camp",
@@ -216,35 +261,35 @@ export const SECTION_VIDEO_BRIEFINGS: SectionVideoBriefing[] = [
   {
     id: "seasons",
     sectionTag: "06 · Seasons & Modes",
-    title: "Season 1 vs. Season 2 & All-Stars",
-    subtitle: "Switch islands, unlock Days 2–6, and customize AI opponents.",
-    durationLabel: "0:18",
+    title: "Seasons 1–4 & All-Stars Mode",
+    subtitle: "Switch between four islands, unlock Days 2–6, and customize AI opponents.",
+    durationLabel: "0:22",
     accessLabel: "Day 1 Free · Full Access in Members Area",
     narrationScript:
-      "Pick your island before paddling out! Season 1 Coral Lagoon pits Reef against Volcano with classic archetypes. Season 2 Neon Atoll unleashes Tide against Abyss with five new rivals—Nova, Bram, Sable, Milo, and Orin—plus a bonus Compute credit. Ready for chaos? Toggle All-Stars Hardcore!",
+      "Pick from four distinct islands before paddling out! Season 1 Coral Lagoon brings classic archetypes. Season 2 Neon Atoll unleashes multimodal Tide versus Abyss rivals. Season 3 Obsidian Caldera tests RLHF alignment against Spark and Basalt. And Season 4 Quantum Archipelago pits Vector against Tensor in an autonomous agent swarm!",
     scenes: [
       {
-        title: "Season 1: Coral Lagoon",
-        caption: "Reef vs. Volcano featuring Vera, Pip, Knox, Lyra, and Echo.",
-        bullet: "Classic 6-day balance—ideal for learning Gradient Descent through Alignment.",
-        imageUrl: "/src/assets/images/island_hero_banner_1796304336557.jpg",
-        durationSec: 6,
-        visualMotif: "seasons_split",
-      },
-      {
-        title: "Season 2: Neon Atoll",
-        caption: "Tide vs. Abyss with Nova, Bram, Sable, Milo, Orin, and +1 Compute.",
-        bullet: "Face vision drift, compute hoarding, red-teaming, and context amnesia.",
+        title: "S1 Coral Lagoon & S2 Neon Atoll",
+        caption: "Reef vs. Volcano or Tide vs. Abyss across classic and context-window rosters.",
+        bullet: "Start Day 1 free on any island or toggle All-Stars Hardcore for +250 Win Pts.",
         imageUrl: "/src/assets/images/season_two_banner_1796315415368.jpg",
-        durationSec: 6,
+        durationSec: 7,
         visualMotif: "seasons_split",
       },
       {
-        title: "All-Stars & Custom Castaway",
-        caption: "Drop Compute budgets for +250 Win Points or craft your own rival.",
-        bullet: "Unlock the Members Area using 100 Island Points or an instant Pass.",
-        imageUrl: "/src/assets/images/contestant_vera_portrait_1796304337208.jpg",
-        durationSec: 6,
+        title: "Season 3: Obsidian Caldera",
+        caption: "Spark vs. Basalt featuring Kestrel, Drift, Voss, Nyx, Tala, and +1 Compute.",
+        bullet: "Counter reward-hacking, mode collapse, quantization blind spots, and shadow prompts.",
+        imageUrl: "/src/assets/images/season_three_banner_1796431433996.jpg",
+        durationSec: 8,
+        visualMotif: "seasons_split",
+      },
+      {
+        title: "Season 4: Quantum Archipelago",
+        caption: "Vector vs. Tensor with Cipher, Solis, Rook, Juno, Kael, and +2 Compute.",
+        bullet: "Outlast tool-loop schemers, synthetic drift, sparse routers, and RAG purists.",
+        imageUrl: "/src/assets/images/season_four_banner_1796431434698.jpg",
+        durationSec: 7,
         visualMotif: "seasons_split",
       },
     ],

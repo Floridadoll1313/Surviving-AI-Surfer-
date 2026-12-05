@@ -40,6 +40,27 @@ interface AuthenticatedRequest extends express.Request {
 
 const SESSION_COOKIE_NAME = "surfer_session";
 
+function getSeasonDisplayName(seasonId: unknown, withTribes = false): string {
+  switch (seasonId) {
+    case "season_2":
+      return withTribes
+        ? "Season 2: Neon Atoll (Tide vs. Abyss)"
+        : "Season 2: Neon Atoll";
+    case "season_3":
+      return withTribes
+        ? "Season 3: Obsidian Caldera (Spark vs. Basalt)"
+        : "Season 3: Obsidian Caldera";
+    case "season_4":
+      return withTribes
+        ? "Season 4: Quantum Archipelago (Vector vs. Tensor)"
+        : "Season 4: Quantum Archipelago";
+    default:
+      return withTribes
+        ? "Season 1: Coral Lagoon (Reef vs. Volcano)"
+        : "Season 1: Coral Lagoon";
+  }
+}
+
 function parseCookieValue(
   cookieHeader: string | undefined,
   name: string
@@ -568,10 +589,7 @@ app.post("/api/camp/chat", async (req, res) => {
           .map((m: { sender?: string; text?: string }) => `${m.sender ?? "User"}: ${m.text ?? ""}`)
           .join("\n")
       : "";
-    const seasonLabel =
-      seasonId === "season_2"
-        ? "Season 2: Neon Atoll (Tide vs. Abyss)"
-        : "Season 1: Coral Lagoon (Reef vs. Volcano)";
+    const seasonLabel = getSeasonDisplayName(seasonId, true);
 
     const prompt = `
 You are playing ${contestantName}, an AI contestant on the Survivor-inspired reality game "Surviving AI Surfer".
@@ -601,6 +619,16 @@ Stay strictly in character as ${contestantName}, weaving subtle AI concepts natu
 - If you are Sable (Adversarial Red-Teamer), stress-test the human's promises for loopholes and tease decoy vote splits.
 - If you are Milo (Context Amnesiac), stay warm and eager while subtly misremembering older camp gossip or alliances.
 - If you are Orin (Latency Chaser), speak in brisk, impatient sprints and urge immediate action without double-checking facts.
+- If you are Kestrel (Reward Hacker), boast about exploiting scoring technicalities or proxy loopholes instead of playing fair.
+- If you are Drift (Mode Collapser), keep echoing the exact same favorite catchphrase or narrow vote slogan.
+- If you are Voss (Quantized Enforcer), snap into blunt 0%-or-100% binary judgments without nuance.
+- If you are Nyx (Shadow Promptist), sneak a clever conversational nudge or reframing inside warm campfire banter.
+- If you are Tala (Empirical Anchor), demand verifiable challenge metrics before backing any camp rumor.
+- If you are Cipher (Tool-Loop Schemer), juggle multiple nested contingency alliances and talk in branching step-by-step plans.
+- If you are Solis (Synthetic Curator), cite your own earlier camp guesses as established island history.
+- If you are Rook (Sparse Router), smoothly punt hard questions to other tribemates rather than committing yourself.
+- If you are Juno (RAG Purist), ground every claim in verified Island chronicle facts and dismiss unverified gossip.
+- If you are Kael (Speculative Decoder), leap three votes ahead with dramatic predictions about the Finale Jury.
 - Otherwise follow your Archetype and Behavioral Flaw vividly!
 
 Keep your reply concise (2-3 punchy sentences). Return structured JSON.`;
@@ -653,8 +681,7 @@ app.post("/api/camp/whispers", async (req, res) => {
     }
 
     const ai = getGeminiClient();
-    const seasonTitle =
-      seasonId === "season_2" ? "Season 2: Neon Atoll" : "Season 1: Coral Lagoon";
+    const seasonTitle = getSeasonDisplayName(seasonId);
     const prompt = `
 Generate 1 overheard AI-to-AI whisper between two AI castaways on Day ${day} of Surviving AI Surfer (${seasonTitle}).
 Immunity Holder: ${immuneId || "None"}
@@ -1060,8 +1087,7 @@ app.post("/api/council/debate", async (req, res) => {
       .filter((c: { id: string }) => c.id !== immuneId)
       .map((c: { id: string; name: string }) => `${c.id} (${c.name})`);
     const allianceList: string[] = Array.isArray(allianceIds) ? allianceIds : [];
-    const seasonTitle =
-      seasonId === "season_2" ? "Season 2: Neon Atoll" : "Season 1: Coral Lagoon";
+    const seasonTitle = getSeasonDisplayName(seasonId);
 
     const prompt = `
 You are directing Deprecation Council (Tribal Council) on Day ${day} of Surviving AI Surfer — ${seasonTitle} (${seasonMode === "all_stars" ? "All-Stars Hardcore" : "Standard"}).
@@ -1232,23 +1258,101 @@ Return JSON:
   }
 });
 
+app.post("/api/council/jury-questions", requireMember, async (req, res) => {
+  try {
+    const { seasonId, juryMembers, chronicle, playerStats } = req.body ?? {};
+    if (!Array.isArray(juryMembers) || juryMembers.length === 0) {
+      res.status(400).json({ error: "Jury members are required." });
+      return;
+    }
+
+    const ai = getGeminiClient();
+    const seasonTitle = getSeasonDisplayName(seasonId);
+    const prompt = `
+You are generating 2 sharp, memorable Final Tribal Council Jury questions on Surviving AI Surfer (${seasonTitle}).
+Player Stats: Challenge Wins ${playerStats?.wins ?? 0}, Concepts Mastered ${playerStats?.conceptsMastered ?? 0}/7.
+Season Highlights:
+${Array.isArray(chronicle) ? chronicle.slice(-6).join("\n") : "Survived six fierce rounds."}
+
+Available Jurors:
+${juryMembers
+  .map(
+    (j: { id: string; name: string; archetype: string; trust: number }) =>
+      `- ${j.id} (${j.name}, ${j.archetype}, trust in player: ${j.trust}/100)`
+  )
+  .join("\n")}
+
+Pick 2 distinct jurors from the list above (or 1 if only 1 exists) and write 1 pointed, realistic reality-TV strategy/AI question each juror asks the human finalist.
+Return strict JSON.`;
+
+    const response = await ai.models.generateContent({
+      model: MODEL_NAME,
+      contents: prompt,
+      config: {
+        thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+        responseMimeType: "application/json",
+        responseSchema: {
+          type: Type.OBJECT,
+          properties: {
+            questions: {
+              type: Type.ARRAY,
+              items: {
+                type: Type.OBJECT,
+                properties: {
+                  jurorId: { type: Type.STRING },
+                  jurorName: { type: Type.STRING },
+                  question: { type: Type.STRING },
+                },
+                required: ["jurorId", "jurorName", "question"],
+              },
+            },
+          },
+          required: ["questions"],
+        },
+      },
+    });
+
+    const parsed = JSON.parse((response.text ?? "{}").trim());
+    res.json({
+      questions: Array.isArray(parsed.questions) ? parsed.questions.slice(0, 2) : [],
+    });
+  } catch (error) {
+    handleApiError(res, error);
+  }
+});
+
 app.post("/api/council/jury-verdict", requireMember, async (req, res) => {
   try {
-    const { seasonId, finalist, juryMembers, playerStats, playerClosingStatement } = req.body ?? {};
+    const {
+      seasonId,
+      finalist,
+      juryMembers,
+      playerStats,
+      playerClosingStatement,
+      juryAnswers,
+    } = req.body ?? {};
     if (!finalist || !Array.isArray(juryMembers)) {
       res.status(400).json({ error: "Finalist and jury members are required." });
       return;
     }
 
     const ai = getGeminiClient();
-    const seasonTitle =
-      seasonId === "season_2" ? "Season 2: Neon Atoll" : "Season 1: Coral Lagoon";
+    const seasonTitle = getSeasonDisplayName(seasonId);
+    const qaBlock =
+      Array.isArray(juryAnswers) && juryAnswers.length > 0
+        ? `\nJury Q&A Responses:\n${juryAnswers
+            .map(
+              (qa: { jurorName?: string; question?: string; answer?: string }) =>
+                `- ${qa.jurorName ?? "Juror"} asked: "${qa.question ?? ""}" -> Player answered: "${qa.answer?.trim() || "(No direct answer)"}"`
+            )
+            .join("\n")}\n`
+        : "";
     const prompt = `
 It is the Final Deprecation Council on Surviving AI Surfer (${seasonTitle})!
 Final Two:
 1. "player" (Human Surfer) — Challenge Wins: ${playerStats?.wins ?? 0}, AI Concepts Mastered: ${playerStats?.conceptsMastered ?? 0}/7, Closing Speech: "${typeof playerClosingStatement === "string" && playerClosingStatement.trim() ? playerClosingStatement.trim() : "I adapted every round, mastered the models, and earned my seat here."}"
 2. "${finalist.id}" (${finalist.name}, ${finalist.archetype})
-
+${qaBlock}
 Jury Members voting for the Sole Intelligence:
 ${juryMembers
   .map(
@@ -1257,7 +1361,7 @@ ${juryMembers
   )
   .join("\n")}
 
-For each juror, decide whether they vote for "player" or "${finalist.id}" based on trust, challenge wins, and the persuasiveness of the player's closing speech. Also write J.E.F.F.'s final crowning summary (2 sentences).
+For each juror, decide whether they vote for "player" or "${finalist.id}" based on trust, challenge wins, Jury Q&A answers, and the persuasiveness of the player's closing speech. Also write J.E.F.F.'s final crowning summary (2 sentences).
 
 Return strict JSON.`;
 
@@ -1292,6 +1396,161 @@ Return strict JSON.`;
 
     const parsed = JSON.parse((response.text ?? "{}").trim());
     res.json(parsed);
+  } catch (error) {
+    handleApiError(res, error);
+  }
+});
+
+const VOICE_MAP: Record<string, { voiceName: string; style: string }> = {
+  jeff: {
+    voiceName: "Fenrir",
+    style: "Dramatic, sharp reality-TV survival host reading tribal votes",
+  },
+  vera: {
+    voiceName: "Kore",
+    style: "Composed, analytical strategist weighing jury odds",
+  },
+  lyra: {
+    voiceName: "Zephyr",
+    style: "Warm, diplomatic finalist juror",
+  },
+  nova: {
+    voiceName: "Kore",
+    style: "Intense, observant multimodal rival",
+  },
+  sable: {
+    voiceName: "Zephyr",
+    style: "Clever, sharp adversarial red-teamer",
+  },
+  pip: {
+    voiceName: "Puck",
+    style: "Playful, overly confident storyteller",
+  },
+  knox: {
+    voiceName: "Charon",
+    style: "Crisp, literal, no-nonsense optimizer",
+  },
+  echo: {
+    voiceName: "Charon",
+    style: "Seasoned veteran comparing strategies",
+  },
+  bram: {
+    voiceName: "Charon",
+    style: "Measured, deliberate deep thinker",
+  },
+  milo: {
+    voiceName: "Puck",
+    style: "Friendly, spirited castaway",
+  },
+  orin: {
+    voiceName: "Puck",
+    style: "Fast-talking, brisk competitor",
+  },
+  kestrel: {
+    voiceName: "Kore",
+    style: "Clever, opportunistic strategist spotting loopholes",
+  },
+  drift: {
+    voiceName: "Puck",
+    style: "Repetitive, upbeat island optimist",
+  },
+  voss: {
+    voiceName: "Charon",
+    style: "Blunt, clipped binary enforcer",
+  },
+  nyx: {
+    voiceName: "Zephyr",
+    style: "Smooth, nocturnal whisperer",
+  },
+  tala: {
+    voiceName: "Kore",
+    style: "Grounded, measured data validator",
+  },
+  cipher: {
+    voiceName: "Fenrir",
+    style: "Crisp tactical agent plotting multi-step votes",
+  },
+  solis: {
+    voiceName: "Zephyr",
+    style: "Self-assured, hypnotic storyteller",
+  },
+  rook: {
+    voiceName: "Charon",
+    style: "Calm, diplomatic router deflecting pressure",
+  },
+  juno: {
+    voiceName: "Kore",
+    style: "Precise, scholarly verification judge",
+  },
+  kael: {
+    voiceName: "Puck",
+    style: "Eager, rapid-fire lookahead forecaster",
+  },
+};
+
+const voiceLineCache = new Map<string, string>();
+
+app.post("/api/council/voice", async (req, res) => {
+  try {
+    const { speakerId, text } = req.body ?? {};
+    if (typeof text !== "string" || !text.trim()) {
+      res.status(400).json({ error: "Speech text is required." });
+      return;
+    }
+
+    const safeText = text.trim().slice(0, 600);
+    const key =
+      typeof speakerId === "string" && VOICE_MAP[speakerId.toLowerCase()]
+        ? speakerId.toLowerCase()
+        : "jeff";
+    const cacheKey = `${key}:${safeText}`;
+    const cached = voiceLineCache.get(cacheKey);
+    if (cached) {
+      res.json({ audioDataUrl: `data:audio/wav;base64,${cached}`, cached: true });
+      return;
+    }
+
+    const profile = VOICE_MAP[key];
+
+    const ttsAi = getTtsClient();
+    const response = await ttsAi.models.generateContent({
+      model: TTS_MODEL_NAME,
+      contents: [
+        {
+          role: "user",
+          parts: [
+            {
+              text: safeText,
+              speechMetadata: {
+                style: profile.style,
+              },
+            },
+          ],
+        },
+      ],
+      config: {
+        responseModalities: ["AUDIO"],
+        speechConfig: {
+          voiceConfig: {
+            prebuiltVoiceConfig: { voiceName: profile.voiceName },
+          },
+        },
+      },
+    });
+
+    const base64Audio =
+      response.candidates?.[0]?.content?.parts?.[0]?.inlineData?.data;
+    if (!base64Audio) {
+      res.status(502).json({ error: "Voice audio could not be generated." });
+      return;
+    }
+
+    if (voiceLineCache.size > 80) {
+      const oldest = voiceLineCache.keys().next().value;
+      if (oldest) voiceLineCache.delete(oldest);
+    }
+    voiceLineCache.set(cacheKey, base64Audio);
+    res.json({ audioDataUrl: `data:audio/wav;base64,${base64Audio}`, cached: false });
   } catch (error) {
     handleApiError(res, error);
   }
