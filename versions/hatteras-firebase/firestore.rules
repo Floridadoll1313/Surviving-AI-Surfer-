@@ -1,0 +1,75 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // ===============================================================
+    // Assumed Data Model
+    // ===============================================================
+    //
+    // Collection: comments
+    // Document ID: auto-generated
+    // Fields:
+    //   - authorName: string (required, 1-50 chars)
+    //   - authorUid: string (required)
+    //   - text: string (required, 1-500 chars)
+    //   - timestamp: timestamp (required)
+    //
+    // ===============================================================
+
+    // Helper Functions
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    function isValidEmail(email) {
+      return email is string && email.matches('^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}$');
+    }
+
+    function isValidComment(data) {
+      return data.keys().hasAll(['authorName', 'authorUid', 'text', 'timestamp']) &&
+             data.authorName is string && data.authorName.size() > 0 && data.authorName.size() <= 50 &&
+             data.authorUid is string && data.authorUid == request.auth.uid &&
+             data.text is string && data.text.size() > 0 && data.text.size() <= 500 &&
+             data.timestamp is timestamp;
+    }
+
+    function isValidUser(data) {
+      return data.keys().hasAll(['uid', 'gameState', 'updatedAt']) &&
+             data.uid == request.auth.uid &&
+             data.updatedAt is timestamp &&
+             (!('subscription' in data) || (
+               data.subscription.keys().hasAll(['tier', 'status', 'updatedAt']) &&
+               data.subscription.tier is string &&
+               data.subscription.status is string &&
+               data.subscription.updatedAt is string &&
+               (!('stripeCustomerId' in data.subscription) || data.subscription.stripeCustomerId is string)
+             ));
+    }
+
+    function isValidLead(data) {
+      return data.keys().hasAll(['email', 'timestamp']) &&
+             data.email is string && isValidEmail(data.email) &&
+             data.timestamp is timestamp &&
+             (!('source' in data) || data.source is string);
+    }
+
+    match /users/{userId} {
+      allow read: if isOwner(userId);
+      allow write: if isOwner(userId) && isValidUser(request.resource.data);
+    }
+
+    match /comments/{commentId} {
+      allow read: if true; // Publicly readable
+      allow create: if isAuthenticated() && isValidComment(request.resource.data);
+      allow update, delete: if isOwner(resource.data.authorUid);
+    }
+
+    match /leads/{leadId} {
+      allow create: if isValidLead(request.resource.data);
+      allow read, update, delete: if false; // Only admin can read/manage (not implemented here)
+    }
+  }
+}
