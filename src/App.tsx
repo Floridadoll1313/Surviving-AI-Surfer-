@@ -950,6 +950,15 @@ export default function App() {
       <main className="mx-auto max-w-7xl px-6 py-8">
         {phase === "TITLE" && (
           <div className="space-y-12">
+            <div className="flex justify-center">
+              <img
+                src="/christmas-logo.svg"
+                alt="Ocean Tide Drop AI Surfer Christmas logo — AI Fin and the Wave Handler in Santa hats"
+                className="w-full max-w-sm rounded-3xl shadow-2xl shadow-black/50 ring-1 ring-white/15 sm:max-w-md"
+                width={800}
+                height={800}
+              />
+            </div>
             <section className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-stretch">
               <div className="lg:col-span-5 flex flex-col justify-center space-y-6">
                 <p className="text-sm font-medium text-amber-400">
@@ -1727,3 +1736,4 @@ export default function App() {
     </div>
   );
 }
+
